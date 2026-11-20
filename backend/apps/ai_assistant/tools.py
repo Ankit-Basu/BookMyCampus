@@ -267,6 +267,23 @@ def tool_search_rooms(args: Dict[str, Any], user: User) -> Tuple[Dict[str, Any],
     if room_type:
         qs = qs.filter(Q(type__name__icontains=room_type) | Q(type__slug__icontains=room_type))
 
+    # Only offer rooms this person may book: students never see labs or classrooms as bookable options.
+    role = getattr(user, "role", None)
+    if not getattr(user, "is_superuser", False):
+        bookable = qs.filter(Q(type__allowed_roles=[]) | Q(type__allowed_roles__contains=[role]))
+        if room_type and not bookable.exists() and qs.exists():
+            names = sorted({r.type.name for r in qs[:20]})
+            return {
+                "count": 0,
+                "rooms": [],
+                "message": (
+                    f"{', '.join(names)} can only be booked by faculty and staff. "
+                    "The student can open the room and use 'Ask a teacher to book it', "
+                    "or find an empty room to sit in on the Study page."
+                ),
+            }, None
+        qs = bookable
+
     # Time availability check
     date_str = args.get("date")
     start_str = args.get("start_time")

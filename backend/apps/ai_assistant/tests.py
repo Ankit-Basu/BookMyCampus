@@ -173,3 +173,29 @@ class AiAssistantTests(TestCase):
             data = resp.json()
             self.assertIn("Room 34-204", data["reply"])
             self.assertEqual(data["model_used"], "openai/gpt-oss-120b")
+
+
+class CopilotRoleAwareSearchTest(TestCase):
+    """Copilot must not offer students rooms they are not allowed to book."""
+
+    def setUp(self):
+        self.student = User.objects.create_user(username="12306448", role=Role.STUDENT)
+        self.faculty = User.objects.create_user(username="prof", role=Role.FACULTY)
+        staff_only = ResourceType.objects.create(name="Classroom", slug="classroom", allowed_roles=[Role.FACULTY, Role.DEPT_HEAD])
+        open_type = ResourceType.objects.create(name="Meeting Room", slug="meeting-room")
+        Resource.objects.create(type=staff_only, code="CR-1", name="Room 34-305", capacity=40)
+        Resource.objects.create(type=open_type, code="MR-1", name="Board Room", capacity=12)
+
+    def test_students_only_get_rooms_they_can_book(self):
+        result, _ = tool_search_rooms({}, self.student)
+        self.assertEqual([r["name"] for r in result["rooms"]], ["Board Room"])
+
+    def test_faculty_still_see_classrooms(self):
+        result, _ = tool_search_rooms({}, self.faculty)
+        self.assertEqual(sorted(r["name"] for r in result["rooms"]), ["Board Room", "Room 34-305"])
+
+    def test_asking_for_a_staff_only_type_explains_the_rule(self):
+        result, card = tool_search_rooms({"room_type": "classroom"}, self.student)
+        self.assertEqual((result["count"], card), (0, None))
+        self.assertIn("faculty and staff", result["message"])
+        self.assertIn("Ask a teacher", result["message"])
