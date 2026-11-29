@@ -87,7 +87,8 @@ def teachers(request):
     """Faculty a student can ask to book a room: their own department first, then everyone else."""
     qs = User.objects.filter(role__in=TEACHER_ROLES, is_active=True).select_related("department")
     mine = request.user.department_id
-    people = sorted(qs, key=lambda u: (u.department_id != mine, u.get_full_name() or u.username))
+    # Own department first, then teaching faculty before the HOD (who is busiest), then by name.
+    people = sorted(qs, key=lambda u: (u.department_id != mine, u.role != Role.FACULTY, u.get_full_name() or u.username))
     return Response([
         {"id": u.id, "name": u.get_full_name() or u.username, "department": u.department.code if u.department else None,
          "same_department": bool(mine) and u.department_id == mine, "role": u.role}

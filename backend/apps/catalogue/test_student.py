@@ -71,6 +71,11 @@ class AskTeacherTest(APITestCase):
         self.assertEqual(names[0], ("prof", True))
         self.assertNotIn(("12306448", False), names)
 
+    def test_faculty_are_listed_before_the_hod(self):
+        make_user("hod", Role.DEPT_HEAD, self.dept)
+        names = [t["name"] for t in self.client.get("/api/teachers").data]
+        self.assertLess(names.index("prof"), names.index("hod"))
+
     def test_only_teachers_can_be_asked(self):
         other_student = make_user("friend", Role.STUDENT, self.dept)
         self.assertEqual(self.ask(teacher=other_student.id).data["error"], "bad_teacher")
