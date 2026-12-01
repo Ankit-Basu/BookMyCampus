@@ -12,6 +12,7 @@ export const pages = {
   scan: () => import('../pages/Scan'),
   study: () => import('../pages/Study'),
   teaching: () => import('../pages/Teaching'),
+  meet: () => import('../pages/Meet'),
   map: () => import('../pages/CampusMap'),
   profile: () => import('../pages/Profile'),
   approvals: () => import('../pages/Approvals'),

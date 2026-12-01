@@ -1,6 +1,7 @@
 import {
   Books,
   ChalkboardTeacher,
+  Handshake,
   Bell,
   CaretDown,
   ChartPieSlice,
@@ -240,12 +241,13 @@ export default function AppShell() {
     ]
     const teaching: NavEntry = { to: '/teaching', label: 'Teaching', icon: ChalkboardTeacher }
     const study: NavEntry = { to: '/study', label: 'Study', icon: Books }
+    const meet: NavEntry = { to: '/meet', label: 'Meet', icon: Handshake }
     // The first four also make the phone tab bar.
     // No Scan tab: check-in is reached from the booking itself, and door posters link straight to /scan.
     const [explore, map, bookings] = base
     // Study is for students, who can't book classrooms or labs; faculty book them, and Explore's
     // "free this hour" filter already shows them what's empty.
-    if (!user?.is_manager) return user?.can_book_recurring ? [explore, teaching, bookings, map] : [explore, study, bookings, map]
+    if (!user?.is_manager) return user?.can_book_recurring ? [explore, teaching, bookings, meet, map] : [explore, study, bookings, map]
     base.push({ to: '/approvals', label: 'Approvals', icon: Stamp })
     base.push({ to: '/admin', label: 'Control room', icon: ChartPieSlice })
     base.push(teaching)

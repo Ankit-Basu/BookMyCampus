@@ -178,3 +178,95 @@ class BookedForStudentTest(APITestCase):
     def test_other_students_do_not_see_it(self):
         self.client.force_authenticate(make_user("someone", Role.STUDENT, self.dept))
         self.assertEqual(self.client.get(f"/api/bookings/{self.booking['id']}").status_code, 404)
+
+
+class TeacherExtrasTest(APITestCase):
+    """The week-at-a-glance numbers and messaging students."""
+
+    def setUp(self):
+        self.dept, _, self.lab, _ = make_campus()
+        self.prof = make_user("prof", Role.FACULTY, self.dept)
+        self.s1 = make_user("stu1", Role.STUDENT, self.dept)
+        self.s2 = make_user("stu2", Role.STUDENT, self.dept)
+        self.colleague = make_user("prof2", Role.FACULTY, self.dept)
+        self.client.force_authenticate(self.prof)
+
+    def test_week_stats_count_bookings_and_makeups(self):
+        Booking.objects.create(resource=self.lab, user=self.prof, title="Make-up", on_behalf_of="K22B",
+                               period=(at(1, 10), at(1, 11)), status="confirmed")
+        Booking.objects.create(resource=self.lab, user=self.prof, title="Lab prep",
+                               period=(at(2, 10), at(2, 11)), status="confirmed")
+        stats = self.client.get("/api/teaching/week").data["stats"]
+        self.assertEqual((stats["bookings"], stats["makeups"], stats["requests_waiting"]), (2, 1, 0))
+
+    def test_week_stats_count_waiting_requests(self):
+        TeacherRequest.objects.create(student=self.s1, teacher=self.prof, resource=self.lab, start=at(1, 14), end=at(1, 15))
+        self.assertEqual(self.client.get("/api/teaching/week").data["stats"]["requests_waiting"], 1)
+
+    def test_message_reaches_only_department_students(self):
+        r = self.client.post("/api/teaching/notices", {"title": "Quiz moved to Friday", "section": "K22B"}, format="json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.data["recipients"], 2)
+        self.assertEqual(Notification.objects.filter(user__in=[self.s1, self.s2], title="K22B: Quiz moved to Friday").count(), 2)
+        self.assertFalse(Notification.objects.filter(user=self.colleague).exists())
+        self.assertEqual([n["title"] for n in self.client.get("/api/teaching/notices").data], ["K22B: Quiz moved to Friday"])
+
+    def test_message_needs_a_title_and_is_limited(self):
+        self.assertEqual(self.client.post("/api/teaching/notices", {"title": " "}, format="json").data["error"], "no_title")
+        for i in range(5):
+            self.client.post("/api/teaching/notices", {"title": f"Note {i}"}, format="json")
+        self.assertEqual(self.client.post("/api/teaching/notices", {"title": "One more"}, format="json").status_code, 429)
+
+    def test_students_cannot_message(self):
+        self.client.force_authenticate(self.s1)
+        self.assertEqual(self.client.post("/api/teaching/notices", {"title": "Hi"}, format="json").status_code, 403)
+
+
+class MeetTest(APITestCase):
+    """Meet: a time when every chosen colleague is free, with an empty meeting room, and invites."""
+
+    def setUp(self):
+        self.dept, _, self.lab, _ = make_campus()
+        self.mt = ResourceType.objects.create(name="Meeting Room", slug="meeting-room")
+        AvailabilityRule.objects.create(
+            resource_type=self.mt, weekdays=[0, 1, 2, 3, 4, 5, 6], open_time=time(9), close_time=time(18),
+            min_duration_minutes=15, max_duration_minutes=180, min_lead_minutes=0, max_advance_days=30,
+        )
+        self.room = Resource.objects.create(type=self.mt, code="MR-1", name="Meeting Room 1", capacity=8, department=self.dept)
+        self.me = make_user("prof", Role.FACULTY, self.dept)
+        self.other = make_user("prof2", Role.FACULTY, self.dept)
+        self.client.force_authenticate(self.me)
+        self.day = timezone.localdate() + timedelta(days=2)
+
+    def at_day(self, hour, minute=0):
+        return at((self.day - timezone.localdate()).days, hour, minute)
+
+    def test_colleagues_list_excludes_me_and_students(self):
+        make_user("stu", Role.STUDENT, self.dept)
+        names = [c["id"] for c in self.client.get("/api/teaching/colleagues").data]
+        self.assertEqual(names, [self.other.id])
+
+    def test_slots_avoid_everyones_bookings(self):
+        Booking.objects.create(resource=self.lab, user=self.other, title="Their lab", period=(self.at_day(9), self.at_day(18)), status="confirmed")
+        opts = self.client.get("/api/teaching/meet", {"with": str(self.other.id), "minutes": 30}).data["options"]
+        self.assertTrue(opts)
+        for o in opts:
+            self.assertNotEqual(timezone.localtime(o["start"]).date(), self.day, "colleague is busy all that day")
+            self.assertEqual(o["room"]["name"], "Meeting Room 1")
+            local_start, local_end = timezone.localtime(o["start"]), timezone.localtime(o["end"])
+            self.assertTrue(time(9) <= local_start.time() and local_end.time() <= time(18), "within the working day")
+
+    def test_booking_invites_each_colleague(self):
+        start = self.at_day(10)
+        r = self.client.post("/api/teaching/meet", {"with": [self.other.id], "resource": self.room.id, "start": start.isoformat(),
+                                                    "end": (start + timedelta(minutes=30)).isoformat(), "title": "Syllabus review"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Booking.objects.get(pk=r.data["booking"]).user, self.me)
+        self.assertTrue(Notification.objects.filter(user=self.other, title="Meeting: Syllabus review").exists())
+
+    def test_needs_someone_to_meet(self):
+        self.assertEqual(self.client.get("/api/teaching/meet", {"with": ""}).data["error"], "no_people")
+
+    def test_students_cannot_use_meet(self):
+        self.client.force_authenticate(make_user("stu", Role.STUDENT, self.dept))
+        self.assertEqual(self.client.get("/api/teaching/colleagues").status_code, 403)

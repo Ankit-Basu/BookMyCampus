@@ -1,6 +1,6 @@
-import { CalendarCheck, ChalkboardTeacher, Check, MagnifyingGlass, MapPin, UsersThree, X } from '@phosphor-icons/react'
+import { ArrowClockwise, CalendarCheck, ChalkboardTeacher, Check, MagnifyingGlass, MapPin, PaperPlaneTilt, UsersThree, X } from '@phosphor-icons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { format, isToday, isTomorrow } from 'date-fns'
+import { addDays, format, formatDistanceToNow, isToday, isTomorrow } from 'date-fns'
 import { useMemo, useState, type CSSProperties } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -18,7 +18,9 @@ type WeekItem = {
   room: { id: number; name: string }
   booking?: number
 }
-type Week = { items: WeekItem[]; my_sections: string[]; all_sections: string[]; matched_timetable: boolean }
+type Stats = { classes: number; teaching_hours: number; bookings: number; makeups: number; requests_waiting: number }
+type Week = { items: WeekItem[]; my_sections: string[]; all_sections: string[]; matched_timetable: boolean; stats: Stats }
+type SentNotice = { id: number; title: string; body: string; recipients: number; created_at: string }
 type Option = { start: string; end: string; others: number; room: { id: number; name: string; code: string; capacity: number; location_label: string | null } }
 type Request = {
   id: number
@@ -183,6 +185,82 @@ function MakeupFinder({ week }: { week?: Week }) {
   )
 }
 
+/** Four numbers for the next seven days, so a teacher sees their load before reading the list. */
+function AtAGlance({ stats }: { stats?: Stats }) {
+  const tiles = stats
+    ? [
+        { l: 'Classes this week', v: String(stats.classes) },
+        { l: 'Teaching hours', v: String(stats.teaching_hours) },
+        { l: 'Rooms booked', v: String(stats.bookings), sub: stats.makeups ? `${stats.makeups} make-up ${stats.makeups === 1 ? 'class' : 'classes'}` : undefined },
+        { l: 'Requests waiting', v: String(stats.requests_waiting), hot: stats.requests_waiting > 0 },
+      ]
+    : []
+  return (
+    <div className="kpi-grid" style={{ marginBottom: 18 }}>
+      {!stats && [0, 1, 2, 3].map((i) => <Skeleton key={i} h={96} />)}
+      {tiles.map((t) => (
+        <div key={t.l} className="glass pad kpi">
+          <div className="eyebrow">{t.l}</div>
+          <div className="stat-value" style={{ color: t.hot ? 'var(--brand-ink)' : undefined }}>{t.v}</div>
+          {t.sub && <div className="muted" style={{ fontSize: 12.5 }}>{t.sub}</div>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Message the department's students: quiz moved, lab changed, class cancelled. Lands in their bell. */
+function MessageStudents({ sections }: { sections: string[] }) {
+  const qc = useQueryClient()
+  const [section, setSection] = useState('')
+  const [title, setTitle] = useState('')
+  const [body, setBody] = useState('')
+  const { data: sent } = useQuery({ queryKey: ['teaching-notices'], queryFn: () => api.get<SentNotice[]>('/teaching/notices').then((r) => r.data) })
+  const send = useMutation({
+    mutationFn: () => api.post<SentNotice>('/teaching/notices', { section, title, body }).then((r) => r.data),
+    onSuccess: (n) => {
+      toast.success(`Sent to ${n.recipients} ${n.recipients === 1 ? 'student' : 'students'}`)
+      setTitle('')
+      setBody('')
+      qc.invalidateQueries({ queryKey: ['teaching-notices'] })
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  return (
+    <section className="glass pad col" style={{ gap: 12 }}>
+      <div className="h2">Message your students</div>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Goes to every student in your department, in their notifications. Tag a section so the right class notices it.</p>
+      <form className="col" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); send.mutate() }}>
+        {sections.length > 0 && (
+          <div className="row wrap" style={{ gap: 8 }} role="group" aria-label="Section">
+            <button type="button" className={`chip ${section === '' ? 'on' : ''}`} onClick={() => setSection('')}>No section</button>
+            {sections.map((x) => (
+              <button type="button" key={x} className={`chip ${section === x ? 'on' : ''}`} onClick={() => setSection(x)}>{x}</button>
+            ))}
+          </div>
+        )}
+        <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} required placeholder="Title, e.g. Quiz moved to Friday" />
+        <textarea className="input" value={body} onChange={(e) => setBody(e.target.value)} maxLength={500} placeholder="Details (optional), e.g. Same room, 10:00. Bring your lab record." />
+        <button className="key key-amber" disabled={send.isPending || !title.trim()}>
+          <PaperPlaneTilt weight="bold" /> {send.isPending ? 'Sending…' : 'Send to students'}
+        </button>
+      </form>
+      {!!sent?.length && (
+        <details className="muted" style={{ fontSize: 13 }}>
+          <summary style={{ cursor: 'pointer' }}>Sent ({sent.length})</summary>
+          {sent.slice(0, 5).map((n) => (
+            <div key={n.id} style={{ padding: '6px 0' }}>
+              <strong>{n.title}</strong> · {n.recipients} students · {formatDistanceToNow(new Date(n.created_at), { addSuffix: true })}
+            </div>
+          ))}
+        </details>
+      )}
+    </section>
+  )
+}
+
+const nextWeek = (iso: string) => addDays(new Date(iso), 7).toISOString()
+
 function MyWeek({ week }: { week?: Week }) {
   const days = useMemo(() => {
     const out: { label: string; items: WeekItem[] }[] = []
@@ -206,11 +284,23 @@ function MyWeek({ week }: { week?: Week }) {
         <div key={d.label}>
           <div className="eyebrow" style={{ margin: '6px 0 6px' }}>{d.label}</div>
           {d.items.map((i) => (
-            <Link key={`${i.kind}${i.start}${i.room.id}`} to={i.booking ? `/bookings/${i.booking}` : `/resources/${i.room.id}`} className={`week-item ${i.kind}`}>
-              <span className="mono">{hm(i.start)}–{hm(i.end)}</span>
-              <span className="grow truncate"><strong>{i.title}</strong> <span className="muted">· {i.room.name}</span></span>
-              <span className="tag">{i.kind === 'class' ? 'Class' : i.section ? `Booked · ${i.section}` : 'Booked'}</span>
-            </Link>
+            <div key={`${i.kind}${i.start}${i.room.id}`} className="row" style={{ gap: 6, alignItems: 'flex-start' }}>
+              <Link to={i.booking ? `/bookings/${i.booking}` : `/resources/${i.room.id}`} className={`week-item ${i.kind} grow`} style={{ minWidth: 0 }}>
+                <span className="mono">{hm(i.start)}–{hm(i.end)}</span>
+                <span className="grow truncate"><strong>{i.title}</strong> <span className="muted">· {i.room.name}</span></span>
+                <span className="tag">{i.kind === 'class' ? 'Class' : i.section ? `Booked · ${i.section}` : 'Booked'}</span>
+              </Link>
+              {i.kind === 'booking' && (
+                <Link
+                  className="key key-ghost key-sm"
+                  title="Book the same room and time next week"
+                  aria-label={`Repeat ${i.title} next week`}
+                  to={bookLink(i.room.id, nextWeek(i.start), nextWeek(i.end), { title: i.title, ...(i.section ? { for: i.section } : {}) })}
+                >
+                  <ArrowClockwise weight="bold" /> Next week
+                </Link>
+              )}
+            </div>
           ))}
         </div>
       ))}
@@ -226,13 +316,15 @@ export default function Teaching() {
       <PageHeader
         eyebrow="Teaching"
         title={<>Your <em>teaching</em> week</>}
-        sub="Your classes and bookings, a finder for make-up classes, and what students have asked you to book."
+        sub="Your week at a glance, student requests, a make-up class finder, and a way to message your students."
         actions={<Link to="/explore?type=classroom" className="key key-ghost"><MagnifyingGlass /> Browse classrooms</Link>}
       />
+      <AtAGlance stats={week?.stats} />
       <div className="teach-layout">
         <div className="col" style={{ gap: 18 }}>
           <Requests />
           <MakeupFinder week={week} />
+          <MessageStudents sections={week?.my_sections ?? []} />
         </div>
         <MyWeek week={week} />
       </div>

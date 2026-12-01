@@ -17,6 +17,7 @@ const BookingPage = lazy(pages.booking)
 const Scan = lazy(pages.scan)
 const Study = lazy(pages.study)
 const Teaching = lazy(pages.teaching)
+const Meet = lazy(pages.meet)
 const Approvals = lazy(pages.approvals)
 const CampusMap = lazy(pages.map)
 const Profile = lazy(pages.profile)
@@ -83,6 +84,7 @@ export default function App() {
               <Route path="/scan" element={<Scan />} />
               <Route path="/study" element={<Study />} />
               <Route path="/teaching" element={<StaffOnly><Teaching /></StaffOnly>} />
+              <Route path="/meet" element={<StaffOnly><Meet /></StaffOnly>} />
               <Route path="/map" element={<CampusMap />} />
               <Route path="/me" element={<Profile />} />
               <Route path="/approvals" element={<ManagerOnly><Approvals /></ManagerOnly>} />
