@@ -243,7 +243,9 @@ export default function AppShell() {
     // The first four also make the phone tab bar.
     // No Scan tab: check-in is reached from the booking itself, and door posters link straight to /scan.
     const [explore, map, bookings] = base
-    if (!user?.is_manager) return user?.can_book_recurring ? [explore, teaching, bookings, study, map] : [explore, study, bookings, map]
+    // Study is for students, who can't book classrooms or labs; faculty book them, and Explore's
+    // "free this hour" filter already shows them what's empty.
+    if (!user?.is_manager) return user?.can_book_recurring ? [explore, teaching, bookings, map] : [explore, study, bookings, map]
     base.push({ to: '/approvals', label: 'Approvals', icon: Stamp })
     base.push({ to: '/admin', label: 'Control room', icon: ChartPieSlice })
     base.push(teaching)
