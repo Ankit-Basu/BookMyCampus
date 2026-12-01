@@ -28,3 +28,46 @@ class Notification(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class Call(models.Model):
+    """A one-to-one video call. Started by teaching staff; the browsers talk directly over WebRTC."""
+
+    class Status(models.TextChoices):
+        RINGING = "ringing", "Ringing"
+        ACTIVE = "active", "In call"
+        DECLINED = "declined", "Declined"
+        MISSED = "missed", "Missed"
+        ENDED = "ended", "Ended"
+
+    caller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="calls_made")
+    callee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="calls_received")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.RINGING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["callee", "status"])]
+
+
+class CallSignal(models.Model):
+    """
+    WebRTC signalling: the offer, the answer and network candidates, passed between the two browsers.
+    Django only relays these small messages; the audio and video never touch the server.
+    """
+
+    class Kind(models.TextChoices):
+        OFFER = "offer", "Offer"
+        ANSWER = "answer", "Answer"
+        ICE = "ice", "Network candidate"
+
+    call = models.ForeignKey(Call, on_delete=models.CASCADE, related_name="signals")
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    payload = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]

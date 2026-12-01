@@ -39,6 +39,7 @@ import { useTheme } from '../lib/theme'
 import { THEMES } from '../lib/themes'
 import type { Notification } from '../lib/types'
 import CampusCopilot from './ai/CampusCopilot'
+import IncomingCall from './IncomingCall'
 import Backdrop, { Sparks } from './Backdrop'
 import CommandPalette, { type NavEntry } from './CommandPalette'
 
@@ -324,6 +325,7 @@ export default function AppShell() {
       {user && (
         <>
           <CampusCopilot />
+          <IncomingCall />
           <CommandPalette open={palette} onOpenChange={setPalette} links={links} />
           <nav className="tabbar glass" aria-label="Main (mobile)">
             {[...links.slice(0, 4), user.is_manager ? links.find((l) => l.to === '/admin')! : { to: '/me', label: 'Profile', icon: UserCircle }].map((l) => (

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Notification
+from .models import Call, CallSignal, Notification
 
-for m in (Notification,):
+for m in (Notification, Call, CallSignal):
     admin.site.register(m)

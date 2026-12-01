@@ -1749,3 +1749,13 @@ a.kpi:hover {
   accent-color: var(--brand);
   cursor: pointer;
 }
+
+/* ---------------------------------------------------------------- video calls */
+
+@keyframes call-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--brand) 60%, transparent); }
+  50% { box-shadow: 0 0 0 10px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [style*='call-pulse'] { animation: none !important; }
+}

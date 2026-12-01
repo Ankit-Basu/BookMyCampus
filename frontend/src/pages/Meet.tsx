@@ -1,8 +1,8 @@
-import { CalendarCheck, Check, Handshake, MapPin, UsersThree } from '@phosphor-icons/react'
+import { CalendarCheck, Check, Handshake, MapPin, UsersThree, VideoCamera } from '@phosphor-icons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { format, isToday, isTomorrow } from 'date-fns'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
 import { Empty, PageHeader, Skeleton } from '../components/ui'
@@ -12,6 +12,7 @@ type Colleague = { id: number; name: string; role: string; department: string | 
 type Option = { start: string; end: string; others: number; room: { id: number; name: string; code: string; capacity: number; location_label: string | null } }
 type Found = { minutes: number; people: string[]; options: Option[] }
 type Booked = { booking: number; status: string; room: string; invited: number }
+type Callable = { id: number; name: string; username: string; role: string; is_student: boolean; department: string | null }
 
 const LENGTHS = [15, 30, 45, 60]
 const MAX_PEOPLE = 6
@@ -22,7 +23,58 @@ const hm = (iso: string) => format(new Date(iso), 'HH:mm')
  * Faculty only. Pick colleagues; the backend reads everyone's timetable and bookings and returns
  * times in the next week when all of you are free and a meeting room is empty. Booking it invites them.
  */
+/** Video call mode: pick a student or colleague and ring them. The call itself is browser-to-browser (WebRTC). */
+function VideoCall() {
+  const nav = useNavigate()
+  const [q, setQ] = useState('')
+  const [busy, setBusy] = useState<number | null>(null)
+  const { data } = useQuery({
+    queryKey: ['call-people', q.trim()],
+    queryFn: () => api.get<Callable[]>('/calls/people', { params: { q: q.trim() } }).then((r) => r.data),
+  })
+  const call = async (p: Callable) => {
+    setBusy(p.id)
+    try {
+      const { data: c } = await api.post<{ id: number }>('/calls', { callee: p.id })
+      nav(`/call/${c.id}`)
+    } catch (e) {
+      toast.error(errorMessage(e))
+      setBusy(null)
+    }
+  }
+  const students = (data ?? []).filter((p) => p.is_student)
+  const staff = (data ?? []).filter((p) => !p.is_student)
+  const row = (p: Callable) => (
+    <div key={p.id} className="teach-row" style={{ padding: '9px 12px' }}>
+      <span className="grow" style={{ minWidth: 0 }}>
+        <strong>{p.name}</strong>
+        <span className="muted" style={{ fontSize: 12.5 }}> · {p.is_student ? p.username : p.role}{p.department ? ` · ${p.department}` : ''}</span>
+      </span>
+      <button className="key key-mint key-sm" disabled={busy !== null} onClick={() => call(p)}>
+        <VideoCamera weight="bold" /> {busy === p.id ? 'Calling…' : 'Call'}
+      </button>
+    </div>
+  )
+  return (
+    <section className="glass pad col" style={{ gap: 12 }}>
+      <div className="h2">Video call a student or colleague</div>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+        They get an incoming-call card on whatever page they're on. Video and audio go straight between the two browsers; the server only connects you.
+      </p>
+      <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or registration number" />
+      {!data && <Skeleton h={160} />}
+      {data && !data.length && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Nobody matches that.</p>}
+      {students.length > 0 && <div className="eyebrow" style={{ marginTop: 4 }}>Students in your department</div>}
+      <div className="col" style={{ gap: 6 }}>{students.map(row)}</div>
+      {staff.length > 0 && <div className="eyebrow" style={{ marginTop: 4 }}>Colleagues</div>}
+      <div className="col" style={{ gap: 6 }}>{staff.map(row)}</div>
+    </section>
+  )
+}
+
 export default function Meet() {
+  const [params, setParams] = useSearchParams()
+  const mode = params.get('mode') === 'video' ? 'video' : 'room'
   const qc = useQueryClient()
   const [picked, setPicked] = useState<number[]>([])
   const [minutes, setMinutes] = useState(30)
@@ -64,8 +116,19 @@ export default function Meet() {
       <PageHeader
         eyebrow="Meet"
         title={<>Find a time to <em>meet</em></>}
-        sub="Pick colleagues. We check everyone's timetable and bookings for the next week and find times you're all free, with an empty meeting room. Book it and they're invited."
+        sub={mode === 'video'
+          ? 'Start a video call with a student or a colleague, right in the browser.'
+          : "Pick colleagues. We check everyone's timetable and bookings for the next week and find times you're all free, with an empty meeting room. Book it and they're invited."}
       />
+      <div className="row wrap" style={{ gap: 8, marginBottom: 16 }} role="tablist" aria-label="How to meet">
+        <button role="tab" aria-selected={mode === 'room'} className={`chip ${mode === 'room' ? 'on' : ''}`} onClick={() => setParams({})}>
+          <Handshake /> In person
+        </button>
+        <button role="tab" aria-selected={mode === 'video'} className={`chip ${mode === 'video' ? 'on' : ''}`} onClick={() => setParams({ mode: 'video' })}>
+          <VideoCamera /> Video call
+        </button>
+      </div>
+      {mode === 'video' ? <VideoCall /> : (
       <div className="teach-layout">
         <section className="glass pad col" style={{ gap: 12 }}>
           <div className="spread">
@@ -141,6 +204,7 @@ export default function Meet() {
           </div>
         </section>
       </div>
+      )}
     </div>
   )
 }

@@ -14,6 +14,7 @@ from apps.catalogue import student, teaching
 from apps.catalogue import views as catalogue
 from apps.consumables import views as consumables
 from apps.maintenance import views as maintenance
+from apps.notifications import calls
 from apps.notifications import views as notifications
 from apps.rules import views as rules
 from apps.timetable import views as timetable
@@ -67,6 +68,12 @@ api = [
     path("public/stats", analytics.public_stats),
     path("system/health", analytics.system_health),
     path("notifications/stream", notifications.stream),
+    path("calls/people", calls.people),
+    path("calls/incoming", calls.incoming),
+    path("calls", calls.start),
+    path("calls/<int:pk>", calls.detail),
+    path("calls/<int:pk>/signals", calls.signals),
+    path("calls/<int:pk>/<str:action>", calls.act),
     path("analytics/dashboard", analytics.dashboard),
     path("analytics/utilisation", analytics.utilisation),
     path("analytics/heatmap", analytics.heatmap),
