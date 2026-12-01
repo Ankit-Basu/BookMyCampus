@@ -50,7 +50,7 @@ export default function BookingTicket({ b, compact }: { b: Booking; compact?: bo
           <StatusTag status={b.status} label={b.status_label} />
         </div>
         <div className="display ticket-title">{b.resource_name}</div>
-        <div className="muted truncate" style={{ fontSize: 13 }}>{b.title}{b.location ? ` · ${b.location}` : ''}</div>
+        <div className="muted truncate" style={{ fontSize: 13 }}>{b.booked_for_me ? `Booked for you by ${b.user_name}` : b.title}{b.location ? ` · ${b.location}` : ''}</div>
         <div className="row ticket-meta">
           <div>
             <div className="eyebrow">Date</div>

@@ -57,15 +57,16 @@ class BookingViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         ).prefetch_related("approvals")
         p = self.request.query_params
         scope = p.get("scope", "mine")
+        mine = Q(user=u) | Q(pk__in=services.requested_booking_ids(u))
         if self.action != "list":
             if not u.is_manager:
-                qs = qs.filter(user=u)
+                qs = qs.filter(mine)
         elif scope == "all" and u.is_manager:
             pass
         elif scope == "custodian" and u.is_manager:
             qs = qs.filter(resource__custodians=u)
         else:
-            qs = qs.filter(user=u)
+            qs = qs.filter(mine)
         if s := p.get("status"):
             qs = qs.filter(status__in=s.split(","))
         if r := p.get("resource"):

@@ -19,6 +19,7 @@ from django.utils import timezone
 from psycopg.types.range import Range
 
 from apps.accounts.models import User
+from apps.catalogue.models import TeacherRequest
 from apps.notifications.models import Notification
 from apps.notifications.services import notify
 from apps.rules.models import Policy
@@ -30,6 +31,16 @@ from .models import Booking, BookingAttempt, BookingSlot, CheckIn, NoShow, Recur
 MAX_OCCURRENCES = 52
 DEADLOCK_RETRIES = 25
 
+
+
+def requested_booking_ids(user):
+    """Bookings a teacher made because this student asked: the student goes to the room, so it's their pass too."""
+    return TeacherRequest.objects.filter(student=user, booking__isnull=False).values("booking_id")
+
+
+def is_attendee(booking, user):
+    """The person who booked, or the student it was booked for."""
+    return booking.user_id == user.pk or TeacherRequest.objects.filter(student=user, booking=booking).exists()
 
 def tsrange(start, end):
     return Range(start, end, bounds="[)")
@@ -300,7 +311,7 @@ def check_in(booking, by, token, now=None):
     policy = Policy.get()
     token = str(token).strip()
     if token == str(booking.resource.checkin_token):
-        if booking.user_id != by.pk:
+        if not is_attendee(booking, by):
             raise BookingError("forbidden", "Only the person who booked can check in with the room code.", http_status=403)
         method = CheckIn.Method.RESOURCE_QR
     elif token == str(booking.qr_token):
@@ -336,7 +347,8 @@ def check_in_by_resource_token(user, resource_token, now=None):
     )
     booking = (
         Booking.objects.select_related("resource")
-        .filter(window, user=user, resource__checkin_token=resource_token, status=Booking.Status.CONFIRMED)
+        .filter(window, resource__checkin_token=resource_token, status=Booking.Status.CONFIRMED)
+        .filter(Q(user=user) | Q(pk__in=requested_booking_ids(user)))
         .order_by("period")
         .first()
     )
@@ -350,7 +362,7 @@ def check_out(booking, by, note="", now=None):
     now = now or timezone.now()
     if booking.status != Booking.Status.CHECKED_IN:
         raise BookingError("not_checked_in", "Only a checked-in booking can be checked out.")
-    if booking.user_id != by.pk and not by.is_manager:
+    if not by.is_manager and not is_attendee(booking, by):
         raise BookingError("forbidden", "Not your booking.", http_status=403)
     with transaction.atomic():
         end = min(max(now, booking.start + timedelta(minutes=1)), booking.end)

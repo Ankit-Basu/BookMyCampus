@@ -33,6 +33,7 @@ class BookingSerializer(RangeBoundsMixin, serializers.ModelSerializer):
     approvals = ApprovalSerializer(many=True, read_only=True)
     checkin = CheckInSerializer(read_only=True)
     series_size = serializers.SerializerMethodField()
+    booked_for_me = serializers.SerializerMethodField()
 
     class Meta:
         model = Booking
@@ -40,7 +41,7 @@ class BookingSerializer(RangeBoundsMixin, serializers.ModelSerializer):
             "id", "reference", "resource", "resource_name", "resource_code", "resource_cover", "resource_type",
             "resource_color", "requires_checkin", "location", "user", "user_name", "title", "purpose", "on_behalf_of",
             "attendees", "start", "end", "status", "status_label", "status_note", "recurrence", "occurrence_index",
-            "series_size", "created_at", "decided_at", "approvals", "checkin",
+            "series_size", "created_at", "decided_at", "approvals", "checkin", "booked_for_me",
         ]
 
     def get_user_name(self, obj):
@@ -48,6 +49,19 @@ class BookingSerializer(RangeBoundsMixin, serializers.ModelSerializer):
 
     def get_series_size(self, obj):
         return obj.recurrence.requested_occurrences if obj.recurrence_id else None
+
+    def get_booked_for_me(self, obj):
+        """True when a teacher booked this for the signed-in student (they asked for it)."""
+        request = self.context.get("request")
+        if not request or obj.user_id == request.user.pk:
+            return False
+        if "_requested_ids" not in self.context:
+            from apps.catalogue.models import TeacherRequest
+
+            self.context["_requested_ids"] = set(
+                TeacherRequest.objects.filter(student=request.user, booking__isnull=False).values_list("booking_id", flat=True)
+            )
+        return obj.pk in self.context["_requested_ids"]
 
 
 class BookingDetailSerializer(BookingSerializer):

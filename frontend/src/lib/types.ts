@@ -102,6 +102,8 @@ export type Booking = {
   approvals: Approval[]
   checkin: { checked_in_at: string; method: string; checked_out_at: string | null } | null
   qr_token?: string
+  /** A teacher booked this because the signed-in student asked: the student's pass, the teacher's booking. */
+  booked_for_me?: boolean
 }
 
 export type Availability = {

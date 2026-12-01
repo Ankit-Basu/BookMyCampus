@@ -73,7 +73,7 @@ export default function BookingPage() {
     )
   }
   if (!b) return <div className="page"><Skeleton h={480} /></div>
-  return <BookingView b={b} mine={b.user === user?.id} act={act.mutate} busy={act.isPending} nav={nav} />
+  return <BookingView b={b} mine={b.user === user?.id || !!b.booked_for_me}act={act.mutate} busy={act.isPending} nav={nav} />
 }
 
 function BookingView({ b, mine, act, busy, nav }: { b: Booking; mine: boolean; act: (v: { path: string; body?: object }) => void; busy: boolean; nav: (p: string) => void }) {
@@ -114,6 +114,7 @@ function BookingView({ b, mine, act, busy, nav }: { b: Booking; mine: boolean; a
                 <div>
                   <div className="eyebrow">Booked by</div>
                   <div>{b.user_name}</div>
+                  {b.booked_for_me && <div className="muted" style={{ fontSize: 12 }}>for you, on your request</div>}
                   {b.on_behalf_of && <div className="muted" style={{ fontSize: 12 }}>for {b.on_behalf_of}</div>}
                 </div>
                 <div>
@@ -180,7 +181,12 @@ function BookingView({ b, mine, act, busy, nav }: { b: Booking; mine: boolean; a
                 <SignOut /> Done early — check out
               </button>
             )}
-            {active && b.status !== 'checked_in' && (
+            {b.booked_for_me && active && (
+              <p className="muted" style={{ fontSize: 12.5, margin: 0, textAlign: 'center' }}>
+                {b.user_name} made this booking for you. Ask them if it needs cancelling.
+              </p>
+            )}
+            {active && b.status !== 'checked_in' && !b.booked_for_me && (
               <button
                 className="key key-coral"
                 disabled={busy}

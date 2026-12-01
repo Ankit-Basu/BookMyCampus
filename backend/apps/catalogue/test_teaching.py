@@ -128,3 +128,53 @@ class RequestAnswerTest(APITestCase):
         self.client.force_authenticate(self.prof)
         r = self.client.post(f"/api/teacher-requests/{self.req.id}/fulfil", {"booking": b["id"]}, format="json")
         self.assertEqual(r.data["error"], "bad_booking")
+
+
+class BookedForStudentTest(APITestCase):
+    """Once a teacher books the room a student asked for, it is the student's pass too."""
+
+    def setUp(self):
+        self.dept, _, self.lab, _ = make_campus()
+        self.student = make_user("12306448", Role.STUDENT, self.dept)
+        self.prof = make_user("prof", Role.FACULTY, self.dept)
+        self.client.force_authenticate(self.student)
+        r = self.client.post(f"/api/resources/{self.lab.id}/ask-teacher",
+                             {"teacher": self.prof.id, "start": at(1, 14).isoformat(), "end": at(1, 15).isoformat(), "note": "Project"},
+                             format="json")
+        req = TeacherRequest.objects.get(pk=r.data["request"])
+        self.client.force_authenticate(self.prof)
+        self.booking = self.client.post("/api/bookings", {"resource": self.lab.id, "start": at(1, 14), "end": at(1, 15), "title": "For student"},
+                                        format="json").data
+        self.client.post(f"/api/teacher-requests/{req.id}/fulfil", {"booking": self.booking["id"]}, format="json")
+        self.client.force_authenticate(self.student)
+
+    def test_it_shows_in_the_students_upcoming_bookings(self):
+        rows = self.client.get("/api/bookings", {"upcoming": 1}).data
+        rows = rows.get("results", rows) if isinstance(rows, dict) else rows
+        self.assertEqual([b["id"] for b in rows], [self.booking["id"]])
+        self.assertTrue(rows[0]["booked_for_me"])
+
+    def test_the_student_can_open_the_pass(self):
+        r = self.client.get(f"/api/bookings/{self.booking['id']}")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.data["qr_token"])
+
+    def test_the_teacher_still_sees_it_as_their_own(self):
+        self.client.force_authenticate(self.prof)
+        r = self.client.get(f"/api/bookings/{self.booking['id']}")
+        self.assertFalse(r.data["booked_for_me"])
+
+    def test_only_the_teacher_can_cancel(self):
+        r = self.client.post(f"/api/bookings/{self.booking['id']}/cancel", {}, format="json")
+        self.assertEqual(r.status_code, 403)
+
+    def test_the_student_can_check_in_with_the_room_poster(self):
+        from apps.bookings import services
+        b = Booking.objects.get(pk=self.booking["id"])
+        services.check_in(b, self.student, str(self.lab.checkin_token), now=b.start)
+        b.refresh_from_db()
+        self.assertEqual(b.status, "checked_in")
+
+    def test_other_students_do_not_see_it(self):
+        self.client.force_authenticate(make_user("someone", Role.STUDENT, self.dept))
+        self.assertEqual(self.client.get(f"/api/bookings/{self.booking['id']}").status_code, 404)
