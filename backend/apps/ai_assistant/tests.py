@@ -11,6 +11,8 @@ from apps.catalogue.models import Location, Resource, ResourceType
 from apps.rules.models import AvailabilityRule
 from .groq_client import GroqClient, mask_key
 from .tools import (
+    COPILOT_TOOLS,
+    _room_type,
     execute_tool,
     tool_book_room,
     tool_cancel_booking,
@@ -199,3 +201,24 @@ class CopilotRoleAwareSearchTest(TestCase):
         self.assertEqual((result["count"], card), (0, None))
         self.assertIn("faculty and staff", result["message"])
         self.assertIn("Ask a teacher", result["message"])
+
+    def test_everyday_names_find_the_right_type(self):
+        for name in ("Meeting Room", "meeting rooms", "Conference Room", "conference rooms", "meeting-room"):
+            result, _ = tool_search_rooms({"room_type": name}, self.faculty)
+            self.assertEqual([r["name"] for r in result["rooms"]], ["Board Room"], name)
+        self.assertEqual([_room_type(n) for n in ("laboratories", "Sports Facilities")], ["laboratory", "Sports Facility"])
+
+    def test_null_options_are_treated_as_not_given(self):
+        args = {"room_type": "Meeting Room", "building": None, "min_capacity": None, "features": None}
+        result, _ = execute_tool("search_rooms", args, self.student)
+        self.assertEqual(result["count"], 1)
+
+    def test_start_time_alone_still_checks_the_hour(self):
+        result, _ = tool_search_rooms({"room_type": "Meeting Room", "date": "tomorrow", "start_time": "15:00"}, self.student)
+        self.assertIn("15:00 to 16:00", result["time_window"])
+
+    def test_optional_fields_accept_null_and_required_ones_do_not(self):
+        for tool in COPILOT_TOOLS:
+            params = tool["function"]["parameters"]
+            for name, spec in params["properties"].items():
+                self.assertEqual("null" in spec["type"], name not in params["required"], name)

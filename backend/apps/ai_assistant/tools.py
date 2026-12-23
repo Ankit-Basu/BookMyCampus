@@ -40,7 +40,7 @@ COPILOT_TOOLS = [
                     },
                     "room_type": {
                         "type": "string",
-                        "description": "Type of room: 'Classroom', 'Computer Lab', 'Seminar Hall', 'Auditorium', 'Conference Room', 'Study Carrel'.",
+                        "description": "Type of space, one of: 'Classroom', 'Laboratory', 'Meeting Room', 'Seminar Hall', 'Sports Facility', 'Equipment', 'Vehicle'. A conference or discussion room is a 'Meeting Room'.",
                     },
                     "date": {
                         "type": "string",
@@ -205,6 +205,20 @@ COPILOT_TOOLS = [
 ]
 
 
+def _allow_null_options(tools):
+    """Groq rejects the whole call (HTTP 400) if the model sends null for an optional field typed only 'string'."""
+    for tool in tools:
+        params = tool["function"]["parameters"]
+        for name, spec in params["properties"].items():
+            if name not in params.get("required", []) and isinstance(spec["type"], str):
+                spec["type"] = [spec["type"], "null"]
+                if "enum" in spec:
+                    spec["enum"] = [*spec["enum"], None]
+
+
+_allow_null_options(COPILOT_TOOLS)
+
+
 def _parse_user_date(date_str: Optional[str]) -> datetime.date:
     now = timezone.localtime(timezone.now())
     if not date_str or date_str.lower() in ("today", "now"):
@@ -247,6 +261,30 @@ def _find_resource(query: str) -> Optional[Resource]:
     ).first()
 
 
+# Words people (and the model) use for our resource types.
+ROOM_TYPE_ALIASES = {
+    "conference": "Meeting Room",
+    "conference room": "Meeting Room",
+    "discussion room": "Meeting Room",
+    "board room": "Meeting Room",
+    "boardroom": "Meeting Room",
+    "lab": "Laboratory",
+    "computer lab": "Laboratory",
+    "auditorium": "Seminar Hall",
+    "sports": "Sports Facility",
+}
+
+
+def _room_type(value: str) -> str:
+    """'Conference rooms' -> 'Meeting Room'. Anything unknown is searched as written, without a plural s."""
+    text = " ".join(str(value).replace("-", " ").split())
+    if text.lower().endswith("ies"):
+        text = text[:-3] + "y"
+    elif text.lower().endswith("s") and text.lower() != "sports":
+        text = text[:-1]
+    return ROOM_TYPE_ALIASES.get(text.lower(), text)
+
+
 def tool_search_rooms(args: Dict[str, Any], user: User) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     qs = Resource.objects.filter(status=Resource.Status.ACTIVE).select_related("type", "location", "department")
 
@@ -265,6 +303,7 @@ def tool_search_rooms(args: Dict[str, Any], user: User) -> Tuple[Dict[str, Any],
 
     room_type = args.get("room_type")
     if room_type:
+        room_type = _room_type(room_type)
         qs = qs.filter(Q(type__name__icontains=room_type) | Q(type__slug__icontains=room_type))
 
     # Only offer rooms this person may book: students never see labs or classrooms as bookable options.
@@ -289,6 +328,11 @@ def tool_search_rooms(args: Dict[str, Any], user: User) -> Tuple[Dict[str, Any],
     start_str = args.get("start_time")
     end_str = args.get("end_time")
     time_window_str = ""
+
+    if start_str and not end_str:  # "free at 3 PM" means the hour from 3 PM, not "ignore the time"
+        hour, _, minute = str(start_str).partition(":")
+        if hour.isdigit():
+            end_str = f"{int(hour) + 1:02d}:{minute or '00'}" if int(hour) < 23 else "23:59"
 
     if start_str and end_str:
         d = _parse_user_date(date_str)
@@ -617,6 +661,7 @@ def execute_tool(name: str, arguments: Dict[str, Any], user: User) -> Tuple[Dict
     if not fn:
         return {"error": f"Unknown tool: {name}"}, None
     try:
-        return fn(arguments, user)
+        # The model sends null for options it leaves out; treat those as not given so defaults apply.
+        return fn({k: v for k, v in (arguments or {}).items() if v is not None}, user)
     except Exception as exc:
         return {"error": f"Tool execution failed: {exc}"}, None
