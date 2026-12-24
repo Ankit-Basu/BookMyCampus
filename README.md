@@ -247,7 +247,7 @@ The backend and database are on Render, using `render.yaml`. In Render, choose *
 
 The frontend is on Vercel, with `frontend` as the root directory. `frontend/vercel.json` forwards `/api` requests to the Render backend, so update it if your Render address is different.
 
-Render's free plan sleeps after 15 minutes without traffic, so `.github/workflows/keep-awake.yml` pings the backend every 10 minutes while the demo needs to stay available. GitHub can delay scheduled runs, so the first request can still occasionally take up to a minute.
+Render's free plan sleeps after 15 minutes without traffic, so the first request after a quiet period can take a minute or more.
 
 ## Known limitations
 
